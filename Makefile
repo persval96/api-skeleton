@@ -24,7 +24,7 @@ help:
 start: clear-containers up ## Remove & start containers
 
 up: network ## Run containers
-	$(DOCKER_COMPOSE) up -d --remove-orphans
+	$(DOCKER_COMPOSE) up -d --force-recreate --remove-orphans
 
 network: ## Create Docker network
 	$(DOCKER) network create $(NETWORK_NAME) | true
@@ -65,7 +65,7 @@ composer-install-prod: up ## Install php dependencies
 ##---------------------------------------------------------------------------
 
 logs: ## Show PHP logs
-	$(DOCKER_COMPOSE) logs -f php
+	$(DOCKER_COMPOSE) logs --tail all -f php
 
 php-console: up ## Start php console
 	$(DOCKER_COMPOSE) run --rm php sh
@@ -108,4 +108,4 @@ tf-apply: ## Run terraform apply (use env=dev/sbx/prod profile=xxx)
 	$(TF_CMD) apply -auto-approve -var-file=environments/$(env).tfvars
 
 tf-destroy: ## Run terraform destroy (use env=dev/sbx/prod profile=xxx)
-	$(TF_CMD) destroy -var-file=environments/$(env).tfvars
+	$(TF_CMD) destroy -var-file=environments/$(env).tfvars -auto-approve

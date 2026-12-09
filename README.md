@@ -64,8 +64,8 @@ Terraform) are Make variables, both defaulting to `dev`.
 | Command | Description |
 |---|---|
 | `make start` | Remove the containers, then start them again |
-| `make up` | Create the `api-skeleton` network and start the containers |
-| `make logs` | Follow the `php` container logs |
+| `make up` | Create the `api-skeleton` network, then create **or recreate** the containers (`--force-recreate`) |
+| `make logs` | Follow the `php` container logs from the first line (`--tail all`) |
 | `make clear-containers` | Stop and remove the containers |
 | `make update-images` | Re-pull the ECR images |
 | `make docker-login` | Authenticate Docker against the ECR registry |
@@ -99,7 +99,34 @@ make tf-fix                   # terraform fmt -recursive
 ```
 
 Terraform runs in the `terraform` ECR image with `AWS_PROFILE=$(profile)` and mounts
-`~/.aws/config` and `~/.aws/credentials` read-only.
+`~/.aws/config` and `~/.aws/credentials` read-only. `make tf-destroy` is not interactive
+(`-auto-approve`).
+
+### Local AWS access
+
+The `php` container runs with **`HOME=/var/www`**, so the host `~/.aws` mounted at `/var/www/.aws` is
+exactly what the SDK resolves. That indirection is required: the image defaults to `HOME=/root`, and the
+php-fpm workers run as `www-data`, which cannot traverse `/root`.
+
+`config/local/zz-aws.conf` carries the same setting into the pool (`clear_env = no` keeps the rest of the
+container environment):
+
+```ini
+[www]
+clear_env = no
+env[HOME] = /var/www
+```
+
+Per-developer settings live in the endpoint `.env` (see `endpoints/hello-world/.env.example`):
+
+| Variable | Value |
+|---|---|
+| `AWS_PROFILE` | local profile, `dev` by default (same as `make profile=…`) |
+| `AWS_REGION` | `eu-west-3` |
+
+No credential path is ever written in a `.env`: the credentials stay on the host and reach the container
+through the mount. On Lambda none of this exists — the execution role of the function provides the
+credentials and the region.
 
 ---
 
@@ -140,7 +167,7 @@ api-skeleton/
 │       ├── phpstan.neon        # Larastan, level max
 │       └── phpunit.xml
 ├── config/
-│   ├── local/                  # docker-compose.yaml, nginx.conf, .gitconfig
+│   ├── local/                  # docker-compose.yaml, nginx.conf, zz-aws.conf, .gitconfig
 │   └── web/                    # Terraform: API, DNS, DynamoDB + one module per endpoint
 │       ├── endpoints/hello-world/   # lambda.tf, apigateway.tf, iam.tf, data.tf, locals.tf
 │       ├── environments/            # dev.tfvars, sbx.tfvars, prod.tfvars
