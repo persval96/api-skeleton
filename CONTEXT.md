@@ -27,7 +27,8 @@ config/local/docker-compose.yaml
     volumes: ./nginx.conf → /etc/nginx/conf.d/default.conf, ../.. → /var/www/html
     links:   php
   php    646424554834.dkr.ecr.eu-west-3.amazonaws.com/php85:latest
-    container_name: php, /var/www/html mounted, ~/.composer, local .gitconfig
+    container_name: php, environment HOME=/var/www, /var/www/html mounted, ~/.composer, local .gitconfig,
+    ~/.aws mounted read-only at /var/www/.aws, ./zz-aws.conf → /usr/local/etc/php-fpm.d/zz-aws.conf
 ```
 
 `config/local/nginx.conf` routes each endpoint explicitly — there is **no catch-all rewrite**, a new
@@ -132,10 +133,11 @@ requests as long as the worker survives, `memory_get_usage(true)` shows the work
 
 | Path | Responsibility |
 |---|---|
-| `Makefile` | Every entry point; `projects = ls -d endpoints/*/` drives all loops; `TF_CMD` wraps `docker run … terraform:latest terraform -chdir=config/web` |
+| `Makefile` | Every entry point; `projects = ls -d endpoints/*/` drives all loops; `TF_CMD` wraps `docker run … terraform:latest terraform -chdir=config/web`. `up` recreates the containers (`--force-recreate`), `logs` replays the whole history (`--tail all -f`), `tf-destroy` is non-interactive (`-auto-approve`) |
 | `composer.json` (root) | Manifest autoloading the example endpoint (`App\` → `endpoints/hello-world/app`) — kept for the root tooling, each endpoint remains its own Composer project |
-| `config/local/docker-compose.yaml` | `nginx` + `php` services (ECR images) |
+| `config/local/docker-compose.yaml` | `nginx` + `php` services (ECR images); `php` runs with `HOME=/var/www` |
 | `config/local/nginx.conf` | One `location` block per endpoint |
+| `config/local/zz-aws.conf` | `php-fpm` pool override mounted in the `php` container: `clear_env = no`, `env[HOME] = /var/www` |
 | `config/local/.gitconfig` | Identity mounted into the containers |
 | `config/web/environments/{dev,sbx,prod}.tfvars` | `env = "dev" \| "sbx" \| "prod"` |
 | `.github/workflows/ci.yml` | PR pipeline: OIDC → ECR login → `composer-install`, `analyze`, `pint-check`, `test-coverage` |
@@ -158,8 +160,22 @@ On Lambda (`config/web/endpoints/<endpoint>/lambda.tf`):
 | `BREF_RUNTIME` | `fpm` |
 
 Locally, `endpoints/hello-world/.env.example` provides `APP_NAME`, `APP_ENV=local`, `APP_KEY`,
-`APP_DEBUG`, `APP_URL`, `LOG_CHANNEL`, `LOG_LEVEL`. AWS credentials are needed by the tooling, not by the
-example endpoint: `AWS_PROFILE` (default `dev`) is passed to the Terraform container, and the CI uses an
+`APP_DEBUG`, `APP_URL`, `LOG_CHANNEL`, `LOG_LEVEL`, `AWS_PROFILE` and `AWS_REGION`. AWS credentials are
+needed by the tooling and by any AWS call of an endpoint, not by the example endpoint itself.
+
+Local AWS access copies `user-api`. The `php` service declares `HOME=/var/www` and mounts:
+
+* `~/.aws` read-only at `/var/www/.aws` — with `HOME=/var/www` the SDK resolves `~/.aws` to that mount;
+* `config/local/zz-aws.conf` at `/usr/local/etc/php-fpm.d/zz-aws.conf`, which repeats the setting inside
+  the pool (`[www]`, `clear_env = no`, `env[HOME] = /var/www`): the workers run as `www-data`, whose real
+  home is `/home/www-data`, and they cannot traverse `/root`, where `HOME` points by default in the image.
+
+The credentials therefore never enter a `.env`. The endpoint `.env` carries only the profile and the
+region — `AWS_PROFILE` (`dev` by default) and `AWS_REGION` (`eu-west-3`); Laravel loads them and exports
+them to the process (`Env` putenv adapter), so `getenv()` sees them. On Lambda none of this exists: the
+execution role of the function provides the credentials and the region.
+
+Terraform keeps its own `~/.aws` mounts and `AWS_PROFILE` (`profile=` Make variable), and the CI uses an
 OIDC role.
 
 ---

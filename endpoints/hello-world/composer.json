@@ -8,12 +8,12 @@
         "php": "^8.5",
         "bref/bref": "^3.0",
         "bref/laravel-bridge": "^3.0",
-        "laravel/framework": "^13.0",
-        "laravel/octane": "^2.14"
+        "laravel/framework": "^13.46",
+        "laravel/octane": "^2.17"
     },
     "require-dev": {
         "larastan/larastan": "^3.9",
-        "laravel/pint": "^1.24",
+        "laravel/pint": "^1.29",
         "phpunit/phpunit": "^12.5.22"
     },
     "autoload": {

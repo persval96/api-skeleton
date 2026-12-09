@@ -11,7 +11,11 @@ services:
   php:
     container_name: php
     image: 646424554834.dkr.ecr.eu-west-3.amazonaws.com/php85:latest
+    environment:
+      - HOME=/var/www
     volumes:
       - ../..:/var/www/html
       - ~/.composer:/root/.composer
       - ./.gitconfig:/root/.gitconfig
+      - ~/.aws:/var/www/.aws:ro
+      - ./zz-aws.conf:/usr/local/etc/php-fpm.d/zz-aws.conf
